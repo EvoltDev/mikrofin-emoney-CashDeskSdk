@@ -281,6 +281,10 @@ enum kodova: prosljeđuje tekst koji je poslao Core API. Greške stižu kroz
 | `InvalidTotalAmount` | Iznos plaćanja, odnosno zbir stavki, nije veći od nule. |
 | `TotalAmountMismatch` | Ukupni iznos plaćanja ne odgovara zbiru stavki. |
 
+Kod `PendingTransactionExists` prvo provjerite `PendingPayment`, `PendingCashIn`
+i `PendingCashOut` te odgovarajući deep link za nastavak otvorene transakcije.
+Core API šalje upravo ovaj kod; SDK ga prosljeđuje bez preimenovanja.
+
 ### Protokol, otkazivanje i dovršavanje (`GeneralErrorReceived`)
 
 | `code` | Značenje |
@@ -319,9 +323,38 @@ enum kodova: prosljeđuje tekst koji je poslao Core API. Greške stižu kroz
 
 `PaymentStornoResultReceived` može prijaviti neuspjeh i bez `cashdesk.error`:
 `Storno.State` tada može biti `BankRejected` ili `NeedsReconciliation`, a detalji
-su u `Storno.Error` i `BankSteps[].Error`. SDK također evidentira greške konekcije
-i neispravne dolazne poruke kroz `DiagnosticLogger`; prekid veze prijavljuje kroz
-`ConnectionClosed` sa `Status` i `Description`. To nisu `code` vrijednosti servera.
+su u `Storno.Error` i `BankSteps[].Error`.
+
+### Greške i dijagnostika SDK-a
+
+Sljedeće poruke šalje SDK kroz `DiagnosticLogger`. One nisu vrijednosti serverovog
+polja `code`.
+
+| Poruka ili prefiks | Značenje i način obrade |
+|---|---|
+| `Receive loop faulted:` | Neočekivana greška pri prijemu. SDK zapisuje izuzetak i podiže `ConnectionClosed` sa `Status = null` i `Description = ex.Message`. |
+| `Received an empty envelope from server.` | Poruka nema deserializiran envelope ili tip; SDK je ignoriše. |
+| `Ignoring unsupported message type` | Server je poslao tip događaja koji SDK ne prepoznaje; SDK ignoriše poruku. Razlikuje se od serverovog odgovora `UnsupportedMessageType` na komandu klijenta. |
+| `Failed to process server message:` | Neočekivana greška pri obradi primljene poruke; SDK je zapisuje i nastavlja prijem. |
+| `Unable to deserialize payload for` | Payload poznatog tipa poruke nije moguće deserializirati; događaj se ne podiže. |
+| `Server closed the connection` | Server je zatvorio WebSocket; SDK podiže `ConnectionClosed` sa statusom i opisom koji je server poslao. |
+
+`ConnectAsync` može baciti izuzetak pri neuspješnom otvaranju veze; metode za
+slanje komandi (npr. `LoginAsync` i `CreatePaymentAsync`) mogu baciti izuzetak
+pri slanju ili kada klijent nije povezan. Ti izuzeci dolaze kroz pozvani `Task`,
+a ne kroz događaje greške. Obradite ih oko `await` poziva:
+
+```csharp
+try
+{
+    await client.ConnectAsync(ct);
+    await client.LoginAsync(loginRequest, ct);
+}
+catch (Exception ex)
+{
+    logger.LogError(ex, "CashDesk veza ili slanje nije uspjelo.");
+}
+```
 
 Kodovi i poruke koje dolaze iz povezanih servisa mogu se mijenjati; nepoznat
 `code` zabilježite zajedno s `message` i obradite kao opću grešku.

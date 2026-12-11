@@ -336,7 +336,7 @@ polja `code`.
 | `Received an empty envelope from server.` | Poruka nema deserializiran envelope ili tip; SDK je ignoriše. |
 | `Ignoring unsupported message type` | Server je poslao tip događaja koji SDK ne prepoznaje; SDK ignoriše poruku. Razlikuje se od serverovog odgovora `UnsupportedMessageType` na komandu klijenta. |
 | `Failed to process server message:` | Neočekivana greška pri obradi primljene poruke; SDK je zapisuje i nastavlja prijem. |
-| `Unable to deserialize payload for` | Payload poznatog tipa poruke nije moguće deserializirati; događaj se ne podiže. |
+| `Unable to deserialize payload for` | SDK nije mogao deserializirati payload poznatog tipa, pa događaj nije podignut; ista poruka nastaje i kada pretplatnik tokom pozvanog event callbacka baci `JsonException`, iako je SDK prethodno uspješno deserializirao payload. |
 | `Server closed the connection` | Server je zatvorio WebSocket; SDK podiže `ConnectionClosed` sa statusom i opisom koji je server poslao. |
 
 `ConnectAsync` može baciti izuzetak pri neuspješnom otvaranju veze; metode za
@@ -349,6 +349,10 @@ try
 {
     await client.ConnectAsync(ct);
     await client.LoginAsync(loginRequest, ct);
+}
+catch (OperationCanceledException) when (ct.IsCancellationRequested)
+{
+    throw;
 }
 catch (Exception ex)
 {

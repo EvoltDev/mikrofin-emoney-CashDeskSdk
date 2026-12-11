@@ -35,6 +35,8 @@ Pomoću ovog SDK-a možete:
 
 SDK sakriva kompletnu WebSocket komunikaciju, tako da vi radite samo sa jasnim C# metodama i događajima.
 
+Pregled odgovora: [Događaji](#događaji) · [Katalog grešaka](#katalog-grešaka)
+
 ## Kako SDK radi?
 1.	SDK uspostavlja jednu stalnu WebSocket vezu prema EMoney API-ju
 2.	Vi šaljete zahtjeve metodama kao što su:
@@ -239,7 +241,7 @@ await client.DisconnectAsync();
 | Događaj                 | Opis                                                      | Payload (ključna polja)                                                                                                                                             |
 |-------------------------|-----------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `CashierLoginSucceeded` | Server je prihvatio `cashier.login`.                      | `Cashier` (AccountId, UserName, Location…), opciona polja `PendingPayment` + `PaymentDeepLink`, `PendingCashIn` + `CashInDeepLink`, `PendingCashOut` + `CashOutDeepLink` (zavisno od tipa pending transakcije). |
-| `CashierLoginFailed`    | Prijava odbijena.                                         | `CashDeskErrorPayload` – `Code` (npr. `InvalidCredentials`, `UserLocked`) i `Message`. Nijedno polje nije `null`; koristi ih za prikaz operateru ili za audit log.  |
+| `CashierLoginFailed`    | Prijava odbijena.                                         | `CashDeskErrorPayload` – `Code` (npr. `InvalidCredentials`) i `Message`. Nijedno polje nije `null`; koristi ih za prikaz operateru ili za audit log.  |
 | `PaymentCreated`        | `payment.create` uspješan.                                | `PaymentCreatedPayload` – `Payment` (`PaymentDetailsResponse`: Id, Amount, Currency, Status, Metadata, LineItems), obavezni `PaymentDeepLink`.                      |
 | `TransactionCreateFailed` | Kreiranje transakcije odbijeno (`transaction.create.error`). | `TransactionCreateErrorPayload` – nasljeđuje `CashDeskErrorPayload`. Opciona polja: `PendingPayment` + `PaymentDeepLink`, `PendingCashIn` + `CashInDeepLink`, `PendingCashOut` + `CashOutDeepLink` (zavisno od tipa transakcije), uz `Code` i `Message`. |
 | `PaymentCompleted`      | Korisnik je završio plaćanje (`payment.completed`).       | `PaymentCompletedPayload` – `Payment` (iste strukture kao iznad) i `UserId` koji je inicirao završetak.                                                             |
@@ -251,6 +253,115 @@ await client.DisconnectAsync();
 | `CashOutCreated`        | `cashOut.create` uspješan.                                | `CashOutCreatedPayload` – `CashOut` (`CashOutDetailsResponse`: Id, Amount, Currency, Status, Location, CreatedAt), obavezni `CashOutDeepLink`.                      |
 | `CashOutPaidByUser`     | cashOut uplacen od strane usera                           | `CashOutPaidByUserPayload` – `CashOut` (`CashOutDetailsResponse`: Id, Amount, Currency, Status, Location, CreatedAt) i `UserId` koji je inicirao uplatu.            |
 | `CashOutCompleted`      | Korisnik je završio cashOut (`cashOut.completed`).        | `CashInCompletedPayload` – `CashOut` (iste strukture kao iznad) i `UserId` koji je inicirao završetak.                                                              |
+
+## Katalog grešaka
+
+Server vraća `code` i `message` u payloadu greške. `code` koristite za programsko
+razlikovanje slučajeva, a `message` za dodatni kontekst (može sadržavati detalje
+banke i ne treba ga tretirati kao stalnu vrijednost). SDK ne definiše zatvoren
+enum kodova: prosljeđuje tekst koji je poslao Core API. Greške stižu kroz
+`CashierLoginFailed` (`cashier.login.error`), `TransactionCreateFailed`
+(`transaction.create.error`) ili `GeneralErrorReceived` (`cashdesk.error`).
+
+### Prijava (`CashierLoginFailed`)
+
+| `code` | Značenje |
+|---|---|
+| `InvalidLoginPayload` | Payload za prijavu nije moguće deserializirati ili je `null`. |
+| `InvalidCredentials` | Korisničko ime, lozinka ili račun nisu ispravni, ili blagajnik/merchant nisu aktivni. |
+
+### Kreiranje transakcije (`TransactionCreateFailed`)
+
+| `code` | Značenje |
+|---|---|
+| `InvalidPaymentPayload` | Payload za kreiranje plaćanja nije ispravan. |
+| `InvalidCashInPayload` | Payload za kreiranje cash-in transakcije nije ispravan. |
+| `InvalidCashOutPayload` | Payload za kreiranje cash-out transakcije nije ispravan. |
+| `PendingTransactionExists` | Blagajnik već ima otvorenu transakciju. Odgovor može sadržavati odgovarajući `PendingPayment`, `PendingCashIn` ili `PendingCashOut` i deep link. |
+| `InvalidTotalAmount` | Iznos plaćanja, odnosno zbir stavki, nije veći od nule. |
+| `TotalAmountMismatch` | Ukupni iznos plaćanja ne odgovara zbiru stavki. |
+
+Kod `PendingTransactionExists` prvo provjerite `PendingPayment`, `PendingCashIn`
+i `PendingCashOut` te odgovarajući deep link za nastavak otvorene transakcije.
+Core API šalje upravo ovaj kod; SDK ga prosljeđuje bez preimenovanja.
+
+### Protokol, otkazivanje i dovršavanje (`GeneralErrorReceived`)
+
+| `code` | Značenje |
+|---|---|
+| `InvalidMessageFormat` | Primljena poruka nije ispravan JSON. |
+| `UnsupportedMessageType` | Tip WebSocket poruke nije podržan. |
+| `Unauthenticated` | Komanda zahtijeva prethodnu prijavu blagajnika. |
+| `InvalidCancelPayload` | Payload za otkazivanje plaćanja, cash-in ili cash-out transakcije nije ispravan. |
+| `InvalidCompletePayload` | Payload za dovršavanje cash-out transakcije nije ispravan. |
+| `InvalidStornoPayload` | Storno zahtjev nema ispravan ID plaćanja. |
+| `PaymentNotFound` | Traženo plaćanje nije pronađeno za blagajnika. |
+| `CashInNotFound` | Traženi cash-in nije pronađen. |
+| `CashOutNotFound` | Traženi cash-out nije pronađen. |
+| `CashInNotYours` | Cash-in pripada drugom blagajniku. |
+| `CashOutNotYours` | Cash-out pripada drugom blagajniku. |
+| `CashInStatusNotPending` | Cash-in više nije na čekanju i ne može se otkazati. |
+| `CashOutStatusNotPending` | Cash-out više nije na čekanju i ne može se otkazati. |
+| `CashOutStatusNotPaid` | Cash-out još nije plaćen pa se ne može dovršiti. |
+| `RequestFailed` | Otkazivanje plaćanja nije moguće jer plaćanje više nije u stanju `Pending` (kod može biti lokaliziran). |
+
+### Storno plaćanja (`GeneralErrorReceived`)
+
+| `code` | Značenje |
+|---|---|
+| `PaymentNotSuccessful` | Stornirati se može samo uspješno plaćanje. |
+| `PaymentLedgerIncomplete` | Knjiženja izvornog plaćanja nisu potpuna. |
+| `StornoExpired` | Istekao je rok od 30 minuta za storno. |
+| `StornoNotFound` | Storno operacija za traženo plaćanje nije pronađena pri ponovnom pokušaju. |
+| `StornoRequiresReconciliation` | Ishod bankovne operacije nije poznat; potrebno je usklađivanje s bankom prije ponovnog pokušaja. |
+| `StornoNotRetryable` | Trenutno stanje storna ne dopušta ponovni pokušaj. |
+| `BankStornoFailed` | Banka je odbila storno; detalj je u `message`. |
+| `BankOrderAlreadyStorned` | Izvorni bankovni nalog već je storniran izvan ove operacije. |
+| `SettlementMissing` | Bankovno poravnanje trgovca nedostaje ili je dvosmisleno. |
+| `FeeSettlementAmbiguous` | Za naknadu postoji više od jednog aktivnog bankovnog naloga. |
+| `BankOrderMissing` | Nedostaje potvrđeni broj bankovnog naloga. |
+
+`PaymentStornoResultReceived` može prijaviti neuspjeh i bez `cashdesk.error`:
+`Storno.State` tada može biti `BankRejected` ili `NeedsReconciliation`, a detalji
+su u `Storno.Error` i `BankSteps[].Error`.
+
+### Greške i dijagnostika SDK-a
+
+Sljedeće poruke šalje SDK kroz `DiagnosticLogger`. One nisu vrijednosti serverovog
+polja `code`.
+
+| Poruka ili prefiks | Značenje i način obrade |
+|---|---|
+| `Receive loop faulted:` | Neočekivana greška pri prijemu. SDK zapisuje izuzetak i podiže `ConnectionClosed` sa `Status = null` i `Description = ex.Message`. |
+| `Received an empty envelope from server.` | Poruka nema deserializiran envelope ili tip; SDK je ignoriše. |
+| `Ignoring unsupported message type` | Server je poslao tip događaja koji SDK ne prepoznaje; SDK ignoriše poruku. Razlikuje se od serverovog odgovora `UnsupportedMessageType` na komandu klijenta. |
+| `Failed to process server message:` | Neočekivana greška pri obradi primljene poruke; SDK je zapisuje i nastavlja prijem. |
+| `Unable to deserialize payload for` | SDK nije mogao deserializirati payload poznatog tipa, pa događaj nije podignut; ista poruka nastaje i kada pretplatnik tokom pozvanog event callbacka baci `JsonException`, iako je SDK prethodno uspješno deserializirao payload. |
+| `Server closed the connection` | Server je zatvorio WebSocket; SDK podiže `ConnectionClosed` sa statusom i opisom koji je server poslao. |
+
+`ConnectAsync` može baciti izuzetak pri neuspješnom otvaranju veze; metode za
+slanje komandi (npr. `LoginAsync` i `CreatePaymentAsync`) mogu baciti izuzetak
+pri slanju ili kada klijent nije povezan. Ti izuzeci dolaze kroz pozvani `Task`,
+a ne kroz događaje greške. Obradite ih oko `await` poziva:
+
+```csharp
+try
+{
+    await client.ConnectAsync(ct);
+    await client.LoginAsync(loginRequest, ct);
+}
+catch (OperationCanceledException) when (ct.IsCancellationRequested)
+{
+    throw;
+}
+catch (Exception ex)
+{
+    logger.LogError(ex, "CashDesk veza ili slanje nije uspjelo.");
+}
+```
+
+Kodovi i poruke koje dolaze iz povezanih servisa mogu se mijenjati; nepoznat
+`code` zabilježite zajedno s `message` i obradite kao opću grešku.
 
 ### Obavezna polja po zahtjevima
 

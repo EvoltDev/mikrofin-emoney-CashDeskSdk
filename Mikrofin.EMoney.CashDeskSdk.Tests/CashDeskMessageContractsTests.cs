@@ -177,7 +177,7 @@ public class CashDeskMessageContractsTests
     {
         const string json = """
                             {
-                              "code": "ExistingPendingTransaction",
+                              "code": "PendingTransactionExists",
                               "message": "A transaction is already pending.",
                               "pendingPayment": {
                                 "id": "33333333-3333-3333-3333-333333333333",
@@ -221,7 +221,7 @@ public class CashDeskMessageContractsTests
         var payload = JsonSerializer.Deserialize<TransactionCreateErrorPayload>(json, SerializerOptions);
 
         Assert.NotNull(payload);
-        Assert.Equal("ExistingPendingTransaction", payload.Code);
+        Assert.Equal("PendingTransactionExists", payload.Code);
         Assert.Equal("A transaction is already pending.", payload.Message);
         Assert.Equal("app://payment/33333333-3333-3333-3333-333333333333", payload.PaymentDeepLink);
         Assert.Equal("app://cashin/44444444-4444-4444-4444-444444444444", payload.CashInDeepLink);
@@ -236,7 +236,7 @@ public class CashDeskMessageContractsTests
     {
         const string json = """
                             {
-                              "code": "ExistingPendingTransaction",
+                              "code": "PendingTransactionExists",
                               "message": "A transaction is already pending.",
                               "pendingPayment": {
                                 "id": "33333333-3333-3333-3333-333333333333",
@@ -255,7 +255,7 @@ public class CashDeskMessageContractsTests
         var payload = JsonSerializer.Deserialize<TransactionCreateErrorPayload>(json, SerializerOptions);
 
         Assert.NotNull(payload);
-        Assert.Equal("ExistingPendingTransaction", payload.Code);
+        Assert.Equal("PendingTransactionExists", payload.Code);
         Assert.Equal("A transaction is already pending.", payload.Message);
         Assert.NotNull(payload.PendingPayment);
         Assert.Null(payload.PaymentDeepLink);
